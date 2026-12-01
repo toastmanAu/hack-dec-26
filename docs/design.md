@@ -73,9 +73,9 @@ Contract over the Uno Q Bridge RPC:
 
 ## 4a. Mains safety (240 V socket)
 
-**Legal first:** in SA, fixed and mains electrical work must be done by a licensed electrician. The safest path is for a sparky to build or inspect the 240 V enclosure, while we build the low-voltage control side and connect only to the relay module's low-voltage pins. The demo is fully provable on the 5 V USB load alone.
+**Scope:** the demo unit is a personal build for our own use, which Phill confirms is permitted. **Selling kits, or installing them for other people, is a different matter:** that needs licensed installation and certified (RCM) equipment. Section 1's retrofit pitch must account for this in the go-to-market plan (for example, partner electricians, or a certified relay product). The demo is also fully provable on the 5 V USB load alone.
 
-If the 240 V part goes ahead, it needs at minimum:
+Build checklist for the 240 V side:
 - a **relay rated ≥10 A / 250 VAC with real isolation spacing.** Many cheap blue relay boards have marginal creepage between the coil side and the contact side;
 - the relay switches **Active**, with the load fused;
 - supply from an **RCD-protected** circuit;

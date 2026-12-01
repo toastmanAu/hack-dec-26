@@ -21,7 +21,7 @@ Stretch goal: the same relay driving a 240 V socket, built per design §4a (main
 
 | # | Item | Why |
 |---|---|---|
-| P1 | **No smart plug (D4).** Check the 5 V relay module: does it trigger from 3.3 V, is it active-high or low, what are its contact ratings? Line up an electrician for the 240 V enclosure (design §4a) | The relay module is the only output |
+| P1 | **No smart plug (D4).** Check the 5 V relay module: does it trigger from 3.3 V, is it active-high or low, what are its contact ratings? Then build the 240 V side to the checklist in design §4a | The relay module is the only output |
 | P2 | 3.3 V-logic relay module **or** a logic-level MOSFET board, plus a USB-A breakout and a USB charger brick | The low-voltage 5 V demo load |
 | P3 | Flash the Uno Q with the current Arduino image, and set up SSH keys + NTP | Invoice expiry depends on the clock being correct |
 | P4 | Get testnet CKB from https://faucet.nervos.org/ into a driveThree wallet (for funding channels) | Channels need on-chain capacity |
