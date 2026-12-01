@@ -73,7 +73,7 @@ Contract over the Uno Q Bridge RPC:
 
 ## 4a. Mains safety (240 V socket)
 
-**Scope:** the demo unit is a personal build for our own use, which Phill confirms is permitted. **Selling kits, or installing them for other people, is a different matter:** that needs licensed installation and certified (RCM) equipment. Section 1's retrofit pitch must account for this in the go-to-market plan (for example, partner electricians, or a certified relay product). The demo is also fully provable on the 5 V USB load alone.
+**Scope:** the demo unit is a personal build for our own use, which Phill confirms is permitted. **Selling kits, or installing them for other people, is a different matter:** that needs licensed installation and certified (RCM) equipment. That's a post-hackathon problem (roadmap), not in scope for the build. The demo is also fully provable on the 5 V USB load alone.
 
 Build checklist for the 240 V side:
 - a **relay rated ≥10 A / 250 VAC with real isolation spacing.** Many cheap blue relay boards have marginal creepage between the coil side and the contact side;
