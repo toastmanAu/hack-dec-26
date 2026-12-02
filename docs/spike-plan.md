@@ -25,7 +25,9 @@ Stretch goal: the same plug design driving a 240 V socket, built per design §4a
   - 6 channels, all with driveThree, all **private and V1**: about 955 CKB inbound to the Pi. One (`0xa13393…`) is stuck in ShuttingDown.
   - Backup + rollback: `~/fnn-upgrade-20261202/backup-pre-v0.10.1.tgz`; old binary `bin/fnn.v0.9.0-rc7`.
 - **driveThree** (.102): fnn **v0.10.1**, pubkey `03228fd9…`. User unit `fiber-dt.service`, RPC `0.0.0.0:8231`. Token re-minted (the old one expired 10 Oct) via `~/.fiber-dt/mint-biscuit-token.mjs` (run with `~/fiber-hack/node_modules/.bin/tsx`; 30-day expiry). Backup at `~/data/fnn-v0.10.1/`.
-- **N100** (.91): **unreachable** on 2 Dec, still on the old version. v0.10 can't open new channels with it until it's upgraded.
+- **N100** (.91 is its **WiFi** address; wired is .112): fnn **v0.10.1** since 2 Dec, pubkey `0301ae73…` unchanged. User unit `fiber.service`, now running `~/fiber/bin/fnn` (the portable release, not the old source build). RPC 127.0.0.1:8226, no biscuit. **0 channels, 0 peers.**
+  - v0.7.1 stores are too old for v0.10: run `fnn-migrate --dir <dir>/fiber --skip-confirm` from **v0.8.1** first, then the v0.10 interactive migration.
+  - Removed a duplicate **system** `fiber.service` (disabled) and the user unit's `pkill -9 fnn; rm store/LOCK` pre-step: together they could have opened one store from two processes. Backup + original unit in `~/fnn-upgrade-20261202/`.
 - The upgrade needs a one-time interactive store migration: fnn prompts `Continue? [y/N]`, which systemd answers with EOF → restart loop. Run fnn once in the foreground and answer `y`, then start the unit.
 
 ## Pi as found before the upgrade (2 Dec, for reference)
@@ -43,7 +45,7 @@ Stretch goal: the same plug design driving a 240 V socket, built per design §4a
 |---|---|---|
 | P1 | **No smart plug (D4).** Check the 5 V relay module: does it trigger from 3.3 V, is it active-high or low, what are its contact ratings? Then build the 240 V side to the checklist in design §4a | The relay module is the only output |
 | P2 | **ESP32 dev boards for plugs** (1–2), the **LilyGo USB dongle** for the gateway (note its exact model and chip), a USB-A breakout and a USB charger brick | Plug units + low-voltage demo load |
-| P3 | ~~Plan the Pi fnn upgrade~~ **Done 2 Dec** (Pi + driveThree). Still to do: bring the N100 back and upgrade it, or drop it from the plan | v0.10 V2 messaging: new channels need v0.10 on both ends |
+| P3 | ~~fnn upgrades~~ **Done 2 Dec** (Pi, driveThree, N100 all v0.10.1). The N100 has no channels: give it a V2 channel to driveThree/Pi if it's still wanted as hub/test payer | v0.10 V2 messaging: new channels need v0.10 on both ends |
 | P4 | Get testnet CKB from https://faucet.nervos.org/ into a driveThree wallet (for funding channels) | Channels need on-chain capacity |
 | P5 | Skim `fiber-hackathon-docs` and the Fiber interactive tutorials; note the RPC names and params for **fnn v0.10.1** | The RPC method names below must be checked against v0.10.1 |
 | P6 | Confirm the N100 Fiber node (.91:8226) is up and has testnet liquidity | It acts as hub and test payer |
