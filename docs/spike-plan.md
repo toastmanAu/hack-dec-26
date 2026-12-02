@@ -81,6 +81,11 @@ FiberQuest also depends on this node, so treat it as a careful upgrade.
 
 **Done when:** the right channel's balance on the Pi goes up by exactly the invoice amount.
 
+**Result 2 Dec: DONE (N100 → driveThree → Pi).** A 1 CKB invoice paid in 0.56 s with a 0.001 CKB fee. Pi channel `0x9fcb0f62…` local 401 → 402. The N100 channel went 9900 → 9898.999. No other Pi channel moved. The recipe for a private last hop:
+- invoice with `allow_trampoline_routing: true`;
+- the payer sends `hop_hints: [{pubkey: driveThree, channel_outpoint: <driveThree→Pi private channel>, fee_rate: "0x3e8", tlc_expiry_delta: "0xdbba00"}]` (driveThree's own values for that channel);
+- the hint's `pubkey` is the **forwarding** node (the outbound side of the private channel), not the recipient.
+
 ---
 
 ## Saturday afternoon: S3 + S4 (hardware and glue)

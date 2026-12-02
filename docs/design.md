@@ -152,6 +152,7 @@ Under **one lock** across check → create invoice → record (so parallel reque
    - otherwise → `cancel_invoice` (fnn only allows this while it's Open), then mark expired.
 2. **Cap check:** running time + this product must stay ≤ 8 h. Running time = **max(ledger remaining, device's reported remaining)**, because the device owns the deadline and the wall clock may have jumped.
 3. `new_invoice`: amount in shannons as hex, currency `Fibt`, a description, 120 s expiry. fnn generates the preimage.
+   - **Private last hop (2 Dec finding):** the Pi's channels are private, so payers can't find a path ("PathFind error: no path found"). Payer-side `hop_hints` work, but fnn only accepts them if the invoice has **`allow_trampoline_routing: true`** ("invoice does not support hop hints" otherwise). The hints are **not** carried in the invoice, so only payers we control can supply them. For arbitrary/remote payers, the Pi needs a **public** inbound channel (§10a).
 4. Take the record's timestamps **after** the RPC returns, so the local expiry is never earlier than fnn's.
 
 ### 5.3 Settlement and reconcile
