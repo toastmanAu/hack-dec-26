@@ -88,7 +88,12 @@ FiberQuest also depends on this node, so treat it as a careful upgrade.
 
 **Public inbound for the Pi (2 Dec):** N100 → Pi public channel `0x209467a2…`, 10,000 CKB, funding tx `0x3ca53621…` (block 23,252,295). The Pi auto-accepted with 100 CKB, which confirms the auto-accept fix. A **plain** 1 CKB invoice (no trampoline flag), paid from the N100 with no hints, succeeded in 0.55 s, fee 0, Pi local 0 → 1 on that channel only.
 - Caveat: that was a **direct** (one-hop) payment. A true remote test needs a payer that isn't the Pi's channel partner.
-- The channel **does** appear in driveThree's gossip graph (a third party), so a public payer can find `… → N100 → Pi`. Remaining: test from a non-adjacent default-config node (S8).
+- The channel **does** appear in driveThree's gossip graph (a third party), so a public payer can find `… → N100 → Pi`. **Non-adjacent payer test: PASSED (2 Dec, 17:52).**
+- A throwaway "stranger" fnn on driveThree (`~/data/fnn-stranger`, ports 8240/8241, fresh key, **stock v0.10.1 testnet config**) opened a public 500 CKB channel to the N100.
+- It paid a **plain** 1 CKB Pi invoice with **no hints**: Success in 1.07 s, fee 0.001 CKB.
+- Route stranger → N100 → Pi, proven by balances: stranger −1.001; N100 +1.001 on the stranger channel and −1.000 on the Pi channel (kept 0.001 as forwarding fee); Pi +1.000 on `0x209467a2…` only. The invoice is `Paid`.
+- **Gossip lag: about 12 min** before the stranger's graph held the Pi's public channel. Until then: "no path found". **A judge's freshly started node needs time to sync before paying**; say so in the demo instructions, or offer the demo-payer fallback.
+- **0 gossip bans** on the stock config, peered with the N100 and two public testnet nodes. The private-address ban risk (design §10a) didn't trigger on this path; it hit when a fresh node synced from driveThree. Keep remote payers pointed at the N100, not driveThree.
 
 ---
 
