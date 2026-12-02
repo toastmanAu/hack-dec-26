@@ -19,7 +19,16 @@ Stretch goal: the same plug design driving a 240 V socket, built per design §4a
 
 ---
 
-## Pi as found (2 Dec)
+## Node state after the 2 Dec upgrade
+
+- **Pi** (.80): fnn **v0.10.1**, pubkey `024508b9…`. User unit `fiber.service`. RPC now **127.0.0.1:8227** with a **new biscuit key** (token in `~/.fiber-testnet/RPC-BISCUIT-TOKEN.txt`, 0600). `store_sync_writes: true`. `fiber-dash` now works (its old token was mismatched).
+  - 6 channels, all with driveThree, all **private and V1**: about 955 CKB inbound to the Pi. One (`0xa13393…`) is stuck in ShuttingDown.
+  - Backup + rollback: `~/fnn-upgrade-20261202/backup-pre-v0.10.1.tgz`; old binary `bin/fnn.v0.9.0-rc7`.
+- **driveThree** (.102): fnn **v0.10.1**, pubkey `03228fd9…`. User unit `fiber-dt.service`, RPC `0.0.0.0:8231`. Token re-minted (the old one expired 10 Oct) via `~/.fiber-dt/mint-biscuit-token.mjs` (run with `~/fiber-hack/node_modules/.bin/tsx`; 30-day expiry). Backup at `~/data/fnn-v0.10.1/`.
+- **N100** (.91): **unreachable** on 2 Dec, still on the old version. v0.10 can't open new channels with it until it's upgraded.
+- The upgrade needs a one-time interactive store migration: fnn prompts `Continue? [y/N]`, which systemd answers with EOF → restart loop. Run fnn once in the foreground and answer `y`, then start the unit.
+
+## Pi as found before the upgrade (2 Dec, for reference)
 
 - 192.168.68.80, Ubuntu 24.04.4 aarch64, glibc 2.39, 7.8 GiB RAM, 410 GB free on NVMe.
 - **fnn v0.9.0-rc7**, run by the **user** systemd unit `fiber.service` via `~/.fiber-testnet/bin/fnn-wrapper.sh`.
@@ -34,17 +43,18 @@ Stretch goal: the same plug design driving a 240 V socket, built per design §4a
 |---|---|---|
 | P1 | **No smart plug (D4).** Check the 5 V relay module: does it trigger from 3.3 V, is it active-high or low, what are its contact ratings? Then build the 240 V side to the checklist in design §4a | The relay module is the only output |
 | P2 | **ESP32 dev boards for plugs** (1–2), the **LilyGo USB dongle** for the gateway (note its exact model and chip), a USB-A breakout and a USB charger brick | Plug units + low-voltage demo load |
-| P3 | **Plan the Pi fnn upgrade v0.9.0-rc7 → v0.10.1** (see S1). Read the v0.10.0/v0.10.1 release notes for store migrations and config changes | It's an operational change on a shared node, not product code |
+| P3 | ~~Plan the Pi fnn upgrade~~ **Done 2 Dec** (Pi + driveThree). Still to do: bring the N100 back and upgrade it, or drop it from the plan | v0.10 V2 messaging: new channels need v0.10 on both ends |
 | P4 | Get testnet CKB from https://faucet.nervos.org/ into a driveThree wallet (for funding channels) | Channels need on-chain capacity |
 | P5 | Skim `fiber-hackathon-docs` and the Fiber interactive tutorials; note the RPC names and params for **fnn v0.10.1** | The RPC method names below must be checked against v0.10.1 |
 | P6 | Confirm the N100 Fiber node (.91:8226) is up and has testnet liquidity | It acts as hub and test payer |
 | P7 | Check whether the Pi has a battery-backed RTC, and that NTP is syncing (`timedatectl`) | M3: paid time is wall-clock |
+| P8 | **Remote demo prep (D7):** a Cloudflare account/zone for the tunnel; a USB camera for the Pi; pick a public, well-connected testnet Fiber node to open a public V2 channel with; ask the organisers what judges are expected to pay with | Judges are remote (design §10a) |
 
 ---
 
 ## Saturday morning: S1 + S2 (node and liquidity)
 
-### S1: fnn v0.10.1 on the Pi
+### S1: fnn v0.10.1 on the Pi — **DONE 2 Dec** (kept for the record / the N100)
 FiberQuest also depends on this node, so treat it as a careful upgrade.
 1. Note the current state: `node_info`, `list_channels` (save the output), the node pubkey.
 2. `systemctl --user stop fiber.service`, then **back up `~/.fiber-testnet/fiber` and the config** (tar with the date in the name).
@@ -109,6 +119,13 @@ A stdlib Python service (design §5, §6):
 
 ---
 
+## Week 2: S8 (remote demo, design §10a)
+1. `cloudflared` tunnel → outlet service on 127.0.0.1; Cloudflare rate-limit rule on `POST /api/checkout`.
+2. A public V2 channel from driveThree (or the Pi) to a public testnet node. Then **pay the Pi's invoice from a node that has no direct channel to us** and check the balance on the expected channel moved.
+3. Live camera on the page; `demo_mode` operator switch; USB load only when unattended.
+
+**Done when:** someone off our LAN (a phone on mobile data with its own wallet, or a friend overseas) pays, and the camera shows the load switching.
+
 ## Sunday morning: S5 (a real customer paying)
 
 **This is the riskiest step for the whole hackathon. Limit it to 3 hours.**
@@ -151,6 +168,7 @@ A stdlib Python service (design §5, §6):
 | S4 | Paid invoice → plug output on | Core loop |
 | S5 | A phone pays unaided | Demo-payer fallback, marked as simulated |
 | S6 | Watchdog proven; two plugs; then the socket switches the lamp | Ship with the USB charger(s) only; 240 V as a roadmap item |
+| S8 | An off-LAN payer switches the plug, seen on camera | Demo-payer button (simulated, labelled) + recorded video |
 
 ## Decisions for you (Phill)
 

@@ -49,6 +49,7 @@ Plug unit (one per socket): ESP32 + 5 V relay module + load, in its own enclosur
 | D3 | ~~One Uno Q per outlet for the demo~~ **Superseded by D5:** one gateway, many plugs, in the demo as well as the pitch. | Liquidity and ops cost scale per node, not per plug. |
 | D4 | **Output is a 5 V relay module + socket. No smart plug** (1 Dec). The smart-plug driver is out of scope (roadmap only). | Use the hardware on hand. Consequence: no second, independent off-timer, so the **plug's watchdog is the only backstop** if `loop()` hangs. |
 | D5 | **Split gateway and plug (2 Dec).** fnn + outlet service run on the FiberQuest Pi. A USB ESP32 dongle forwards commands over ESP-NOW to ESP32 plug units, each of which owns its deadline. The Uno Q is dropped. | ESP32 plugs cost about $5 each, so the demo matches the pitch. fnn already runs on the Pi, which removes the S1 risk. Mains stays physically away from the node. Cost: the command link is now radio, so it must be authenticated (§4.1). |
+| D7 | **Remote-testable demo (2 Dec):** anyone with a Fiber testnet wallet can pay through a public HTTPS page and watch the plug switch on a live camera. See §10a. | Judges are remote. Public exposure brings TLS, routing, abuse and mains-safety constraints. |
 | D6 | **HMAC keys live only in the Linux service. The gateway dongle is a dumb forwarder.** | One key store. Gateway firmware stays trivial, and the serial port alone authorises nothing: commands need the key. |
 | H1 | **One open invoice per outlet.** Expiry is 2 min. A new checkout may cancel and replace an invoice abandoned for 30 s or more. It never replaces one fnn reports as `Received` or `Paid`. | Unpaid invoices otherwise let anyone book the outlet out for free. |
 | M3 | **Serve nothing and restore nothing until NTP has synced.** | Assume the gateway has no battery-backed RTC (check whether this Pi has one), and paid time is recorded in wall-clock seconds. |
@@ -346,13 +347,32 @@ If a networked plug is ever added: its off-timer typically **resets** rather tha
 - **Run an end-to-end smoke test over real HTTP** against a fake fnn. It caught the empty-ledger bug that the unit tests missed.
 
 ## 10. Verify on the hardware (unknowns)
-- **fnn v0.9.0-rc7 → v0.10.1 upgrade on the Pi:** does the store need a migration (`fnn-migrate`)? Back up the data dir first. FiberQuest must keep working afterwards.
+- ~~fnn upgrade on the Pi~~ **Done 2 Dec:** Pi and driveThree on v0.10.1. One interactive store migration (`20260618120000 → 20260925120000`). Pubkeys and channels unchanged. The N100 was unreachable and is not upgraded.
 - The `new_invoice` / `get_invoice` / `cancel_invoice` shapes against a live node. Integers travel as hex strings and params are `[ {...} ]`, per the RPC README.
 - The biscuit token the outlet service needs: which permissions does it need for invoice read/write/cancel?
 - Which LilyGo dongle it is (chip, USB-CDC vs UART bridge), and that it enumerates stably on the Pi (`/dev/ttyACM*`, plus a udev symlink).
 - ESP-NOW range and reliability from the dongle to a plug inside its (non-conductive) enclosure, next to a switching relay.
 - The relay module triggers reliably from 3.3 V logic, and its polarity matches the firmware constant.
 - **The browser payer:** fiber-js WASM node with a passkey, routing phone → hub → outlet. This is the riskiest dependency; confirm before relying on it.
+
+## 10a. Remote demo (D7, 2 Dec)
+
+**Goal:** someone on the other side of the world opens a link, pays the invoice from their own Fiber wallet, and watches the appliance switch on.
+
+Four things must hold:
+
+| Need | Approach | Notes |
+|---|---|---|
+| **Page reachable over HTTPS** | **Cloudflare Tunnel** (`cloudflared`) from the Pi to the outlet service on 127.0.0.1. No port forwarding. | This also closes the §8 "TLS before internet exposure" item. Only the page and `/api/*` go through the tunnel; **the fnn RPC never does.** |
+| **Payment can route to the Pi** | The Pi's channels are all **private** and all with driveThree. A remote payer needs a path: remote node → public testnet graph → driveThree (or the Pi) → Pi. Give driveThree a **public V2 channel to a well-connected public testnet node**, or open one straight to the Pi. Check that invoices carry route hints for the private last hop, or make the last hop public. | v0.10 rule: new channels only open between v0.10 nodes. The existing Pi↔driveThree channels are **V1**: they work now, but V1 support goes away in the next major. Fine for the hackathon. |
+| **They can see it happen** | A **live camera** pointed at the plug, embedded in the page (MJPEG from a Pi/USB camera through the same tunnel, or a YouTube/Cloudflare Stream live link). The page also shows the plug's **authenticated** remaining time. | The video is the proof for a remote judge. The countdown alone is just a number we print. |
+| **They have a way to pay** | (a) **Real:** any Fiber testnet node or wallet with a route pays the BOLT-style invoice string / QR. (b) **Fallback:** a "demo payer" button backed by a driveThree node, **labelled as simulated** (§11). | Most judges won't have a funded testnet Fiber node. Document both paths in the submission. |
+
+**Extra rules once it's public:**
+- **Remote mains switching by strangers is not acceptable unattended.** Public mode drives only the **5 V USB load** (a USB lamp or fan on camera), or the 240 V lamp **only while Phill is present** (demo windows). Add an operator switch, `demo_mode on/off`, that makes checkout return 409 when off.
+- **Short products** (1–2 min) and the existing 8 h cap.
+- **Rate limits** on `POST /api/checkout` at Cloudflare (per IP). The H1 invoice-cancel griefing residual (§8) becomes a real risk in public. Rate limiting plus short demo windows is the mitigation for now.
+- The fnn RPC stays on 127.0.0.1 (done on the Pi, 2 Dec). P2P 8228 doesn't need to be exposed: the Pi keeps outbound connections to its channel peers.
 
 ## 11. Eligibility notes
 - Build in `~/hack-dec-26` **from 4 Dec**. A prototype written 1 Dec sits in `~/hack-dec-26-prework/` as reference and **must not be copied in**.
