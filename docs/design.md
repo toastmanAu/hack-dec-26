@@ -372,6 +372,7 @@ Four things must hold:
 - **Remote mains switching by strangers is not acceptable unattended.** Public mode drives only the **5 V USB load** (a USB lamp or fan on camera), or the 240 V lamp **only while Phill is present** (demo windows). Add an operator switch, `demo_mode on/off`, that makes checkout return 409 when off.
 - **Short products** (1–2 min) and the existing 8 h cap.
 - **Rate limits** on `POST /api/checkout` at Cloudflare (per IP). The H1 invoice-cancel griefing residual (§8) becomes a real risk in public. Rate limiting plus short demo windows is the mitigation for now.
+- **Remote payers' nodes run default config (`announce_private_addr` off).** If they peer with a hub that relays private-address node announcements (driveThree and the Pi do: their own `192.168.68.x` announcements, plus a third-party `172.31.x` one), **their node bans our hub within a second of gossip sync** (see spike-plan, v0.10.1 gotchas). Before the remote demo: stop announcing LAN addresses on any public-facing node; give it a real public address or none; then test with a **fresh default-config node** connecting to it. If the stored third-party announcement still gets relayed, have remote payers peer with a public testnet hub instead of ours. Worth an upstream issue: an honest relay shouldn't be banned for gossip it can't filter.
 - The fnn RPC stays on 127.0.0.1 (done on the Pi, 2 Dec). P2P 8228 doesn't need to be exposed: the Pi keeps outbound connections to its channel peers.
 
 ## 11. Eligibility notes
