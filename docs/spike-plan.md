@@ -86,6 +86,10 @@ FiberQuest also depends on this node, so treat it as a careful upgrade.
 - the payer sends `hop_hints: [{pubkey: driveThree, channel_outpoint: <driveThree→Pi private channel>, fee_rate: "0x3e8", tlc_expiry_delta: "0xdbba00"}]` (driveThree's own values for that channel);
 - the hint's `pubkey` is the **forwarding** node (the outbound side of the private channel), not the recipient.
 
+**Public inbound for the Pi (2 Dec):** N100 → Pi public channel `0x209467a2…`, 10,000 CKB, funding tx `0x3ca53621…` (block 23,252,295). The Pi auto-accepted with 100 CKB, which confirms the auto-accept fix. A **plain** 1 CKB invoice (no trampoline flag), paid from the N100 with no hints, succeeded in 0.55 s, fee 0, Pi local 0 → 1 on that channel only.
+- Caveat: that was a **direct** (one-hop) payment. A true remote test needs a payer that isn't the Pi's channel partner.
+- The channel **does** appear in driveThree's gossip graph (a third party), so a public payer can find `… → N100 → Pi`. Remaining: test from a non-adjacent default-config node (S8).
+
 ---
 
 ## Saturday afternoon: S3 + S4 (hardware and glue)
