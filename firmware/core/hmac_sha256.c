@@ -66,22 +66,22 @@ static void sha_final(sha_ctx *c, uint8_t out[32]) {
     }
 }
 
-void sha256(const uint8_t *msg, size_t len, uint8_t out[32]) {
+void oc_sha256(const uint8_t *msg, size_t len, uint8_t out[32]) {
     sha_ctx c; sha_init(&c); sha_update(&c, msg, len); sha_final(&c, out);
 }
 
-void hmac_sha256(const uint8_t *key, size_t key_len,
+void oc_hmac_sha256(const uint8_t *key, size_t key_len,
                  const uint8_t *msg, size_t msg_len, uint8_t out[32]) {
     uint8_t k[64] = {0}, pad[64], inner[32];
     sha_ctx c;
-    if (key_len > 64) sha256(key, key_len, k); else memcpy(k, key, key_len);
+    if (key_len > 64) oc_sha256(key, key_len, k); else memcpy(k, key, key_len);
     for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x36;
     sha_init(&c); sha_update(&c, pad, 64); sha_update(&c, msg, msg_len); sha_final(&c, inner);
     for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x5c;
     sha_init(&c); sha_update(&c, pad, 64); sha_update(&c, inner, 32); sha_final(&c, out);
 }
 
-int ct_equal(const uint8_t *a, const uint8_t *b, size_t n) {
+int oc_ct_equal(const uint8_t *a, const uint8_t *b, size_t n) {
     uint8_t diff = 0;
     for (size_t i = 0; i < n; i++) diff |= (uint8_t)(a[i] ^ b[i]);
     return diff == 0;

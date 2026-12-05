@@ -22,7 +22,7 @@ static void frame_tag(const plug *p, char prefix, const uint8_t *frame, uint8_t 
     msg[0] = (uint8_t)prefix;
     msg[1] = frame[OFF_VER];
     memcpy(msg + 2, frame + OFF_ID, 2 + 1 + 4 + PP_NONCE_LEN);   /* id, op, arg, nonce are contiguous */
-    hmac_sha256(p->key, sizeof p->key, msg, sizeof msg, mac);
+    oc_hmac_sha256(p->key, sizeof p->key, msg, sizeof msg, mac);
     memcpy(tag, mac, PP_TAG_LEN);
 }
 
@@ -55,8 +55,8 @@ static size_t on_cmd(plug *p, uint64_t now_us, const uint8_t *in, uint8_t *out) 
 
     frame_tag(p, 'C', in, want);
     /* Evaluate both compares always, so timing does not show which one failed. */
-    int nonce_ok = ct_equal(in + OFF_NONCE, p->nonce, PP_NONCE_LEN);
-    int tag_ok = ct_equal(in + OFF_TAG, want, PP_TAG_LEN);
+    int nonce_ok = oc_ct_equal(in + OFF_NONCE, p->nonce, PP_NONCE_LEN);
+    int tag_ok = oc_ct_equal(in + OFF_TAG, want, PP_TAG_LEN);
     if (!(live & nonce_ok & tag_ok)) { p->rejected++; return 0; }
 
     uint8_t code;

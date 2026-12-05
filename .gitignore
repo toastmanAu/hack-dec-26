@@ -11,3 +11,7 @@ fnn-data/
 # build output
 .pio/
 firmware/core/build/
+
+# per-plug HMAC keys: never in git
+secrets/
+firmware/plug/include/plug_keys.h
