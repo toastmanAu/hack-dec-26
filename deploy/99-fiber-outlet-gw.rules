@@ -1,0 +1,6 @@
+# Gateway dongle (LilyGo T-Dongle-S3) -> stable name /dev/fiber-outlet-gw, owned by the
+# service user (design §8). Matched on the chip's own MAC, so another ESP32 plugged
+# into the Pi never takes this name.
+#   sudo cp deploy/99-fiber-outlet-gw.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=tty
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{serial}=="E0:72:A1:C2:75:0C", SYMLINK+="fiber-outlet-gw", OWNER="phill", GROUP="phill", MODE="0600"
