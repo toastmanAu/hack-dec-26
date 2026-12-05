@@ -7,3 +7,7 @@ fnn-data/
 *.key
 .claude/settings.local.json
 .remember/
+
+# build output
+.pio/
+firmware/core/build/
