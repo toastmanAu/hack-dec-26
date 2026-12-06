@@ -62,7 +62,14 @@ static void reply_to(const uint8_t *mac, const uint8_t *data, size_t len) {
 
 static void drive_relays(uint64_t now_us) {
     for (uint8_t i = 0; i < SOCKET_COUNT; i++) {
-        digitalWrite(RELAY_PIN[i], ot_tick(&sockets[i].timer, now_us) ? RELAY_ON : RELAY_OFF);
+        static bool was_on[SOCKET_COUNT];
+        bool on = ot_tick(&sockets[i].timer, now_us);
+        digitalWrite(RELAY_PIN[i], on ? RELAY_ON : RELAY_OFF);
+        if (on != was_on[i]) {      // log each switch with the level actually on the pin
+            was_on[i] = on;
+            Serial.printf("socket %u gpio %u -> %s, pin reads %d\n", i + 1, RELAY_PIN[i],
+                          on ? "on" : "off", digitalRead(RELAY_PIN[i]));
+        }
     }
 }
 

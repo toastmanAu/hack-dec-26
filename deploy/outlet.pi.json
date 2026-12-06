@@ -1,0 +1,16 @@
+{
+  "plugs_file": "secrets/plugs.json",
+  "plugs": ["p1", "p2", "p3"],
+  "dongle": "/dev/fiber-outlet-gw",
+  "fnn_url": "http://127.0.0.1:8227",
+  "fnn_token_file": "~/.fiber-testnet/RPC-BISCUIT-TOKEN.txt",
+  "ledger": "data/ledger.db",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8750,
+  "static_dir": "service/static",
+  "sales_off_file": "data/sales-off",
+  "products": {
+    "s30": {"label": "30 seconds", "seconds": 30, "amount_shannons": 100000000},
+    "m2": {"label": "2 minutes", "seconds": 120, "amount_shannons": 300000000}
+  }
+}

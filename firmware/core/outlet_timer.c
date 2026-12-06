@@ -12,16 +12,19 @@ static uint64_t remaining_us(const outlet_timer *t, uint64_t now_us) {
 void ot_init(outlet_timer *t) { t->start_us = 0; t->dur_us = 0; }
 
 int ot_unlock(outlet_timer *t, uint64_t now_us, uint32_t seconds) {
-    /* TODO(Phill): the paid-time rule (design §4 "Timer rules"). About 8 lines.
-     *
-     * Return OT_ZERO / OT_TOO_LONG / OT_OVER_TOTAL without changing *t, or
-     * add the time and return OT_OK.
-     *
-     * You have: remaining_us(t, now_us), US_PER_S, OT_MAX_UNLOCK_S, OT_MAX_TOTAL_S.
-     * State:    t->start_us (when the session began), t->dur_us (its length; 0 = none).
-     */
-    (void)t; (void)now_us; (void)seconds;
-    return 255;
+    if (seconds == 0) return OT_ZERO;
+    if (seconds > OT_MAX_UNLOCK_S) return OT_TOO_LONG;
+    /* Time already used is gone: only what is still left counts against the total. */
+    uint64_t left = t->dur_us ? remaining_us(t, now_us) : 0;
+    uint64_t add = (uint64_t)seconds * US_PER_S;
+    if (left + add > (uint64_t)OT_MAX_TOTAL_S * US_PER_S) return OT_OVER_TOTAL;
+    if (left == 0) {            /* idle or expired: start a fresh session */
+        t->start_us = now_us;
+        t->dur_us = add;
+    } else {
+        t->dur_us += add;       /* top-up: extend the running session */
+    }
+    return OT_OK;
 }
 
 void ot_lock(outlet_timer *t) { t->dur_us = 0; }
