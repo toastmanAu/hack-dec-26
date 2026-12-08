@@ -1,0 +1,23 @@
+# Outlet service as a systemd USER unit on the Pi, beside the fnn user unit (fiber.service).
+# It runs as phill, never root: the udev rule gives phill the dongle's serial port.
+#   cp deploy/fiber-outlet.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now fiber-outlet.service
+# Logs: journalctl --user -u fiber-outlet.service
+[Unit]
+Description=Fiber pay-per-use outlet service
+After=fiber.service
+Wants=fiber.service
+
+[Service]
+WorkingDirectory=%h/fiber-outlet/service
+ExecStart=/usr/bin/python3 -m outlet.main %h/fiber-outlet/outlet.json
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
