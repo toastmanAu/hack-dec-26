@@ -1,0 +1,141 @@
+# Pay-per-use outlet on Fiber
+
+Scan a QR code at a power socket, pay a small amount of CKB over the
+[Fiber Network](https://github.com/nervosnetwork/fiber), and the socket switches on for
+the time you paid for. It switches itself off when the time runs out.
+
+Built for the Fiber Network hackathon, 4–18 December 2026. Testnet only.
+
+## How it works
+
+```
+Customer's Fiber wallet
+      │ pays the invoice
+      ▼
+Gateway (Raspberry Pi)
+ ├─ fnn            Fiber node, RPC on localhost only
+ ├─ outlet service checkout page, ledger (SQLite), settlement, per-socket keys
+ └─ USB ─► ESP32 dongle: a serial ⇄ ESP-NOW forwarder with no keys and no logic
+                │ ESP-NOW radio
+                ▼
+Plug unit: ESP32 + relay board (4 sockets)
+ └─ owns the paid deadline, verifies every command, drives the relays
+```
+
+1. The page asks the service for an invoice for one socket and one product (for example
+   "30 seconds").
+2. The customer pays it from any Fiber wallet.
+3. The service polls its own Fiber node. When the node reports the invoice paid, the
+   service records the claim in its ledger and sends a signed unlock to the plug.
+4. The plug checks the signature, switches the relay on and counts down on its own.
+
+Design rules worth knowing:
+
+- **No HTTP route switches power.** The page can only create an invoice. Power follows
+  the gateway's own Fiber node reporting it paid.
+- **The plug owns the deadline.** Once it accepts an unlock, nothing on the gateway
+  (crash, reboot, lost radio) can shorten the paid time.
+- **Every radio command is authenticated** with HMAC-SHA256 over a fresh nonce from the
+  plug, using a key per socket. Keys live only on the gateway and in the plug firmware;
+  the dongle never sees them.
+- **Reconcile has one rule:** top each socket up to what the ledger says it is owed.
+  That covers new payments, lost replies, plug power cuts and service restarts.
+- **Limits:** 4 hours per unlock, 8 hours in total per socket. A refused command changes
+  nothing.
+
+The full design, threat model and test plan are in [`docs/design.md`](docs/design.md).
+The radio and serial formats are in [`docs/protocol.md`](docs/protocol.md).
+
+## What works and what does not
+
+Checked on real hardware on 8 December 2026.
+
+**Working**
+
+- End to end on CKB testnet: an invoice created on the gateway, paid from a second Fiber
+  node, switches a socket on about 2.5 seconds after payment and off when the time ends.
+- Sockets 1 to 3 of the relay board: unlock, top-up, expiry, lock and the refusal cases.
+- The customer page: choose a time, QR code and copyable invoice, live countdown,
+  "buy more time".
+- The service running unprivileged under systemd on the Pi, with a ledger that survives
+  restarts.
+- Automated tests: 204 service tests and four C suites for the firmware core (230 checks).
+
+**Not working or not done yet**
+
+- **Socket 4:** its relay does not switch, although the ESP32 pin does. It is left out of
+  the sales config.
+- **Paying from a phone wallet:** every payment so far was sent from a second node's RPC,
+  not from a wallet app scanning the QR code.
+- **Public access:** the page is served on localhost only. The remote demo (public HTTPS
+  page, camera) described in the design is not built.
+- **Plug watchdog:** not yet proven on the hardware.
+- **Countdown display on the plug, NFC tags, per-kWh pricing:** in the design, not built.
+- **Radio range:** the signal on the bench is weak (about −86 dBm), with no lost frames
+  so far.
+
+**Mocked**
+
+- Nothing in the live path is mocked. The automated tests run against a fake Fiber node
+  and a fake radio with a model plug.
+- Prices in `deploy/outlet.pi.json` are placeholders.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `firmware/core/` | Portable C: timer rules, command authentication, serial framing, with host tests |
+| `firmware/plug/` | Plug firmware (ESP32, PlatformIO) |
+| `firmware/dongle/` | Gateway dongle firmware (LilyGo T-Dongle-S3, PlatformIO) |
+| `service/outlet/` | The outlet service (Python 3, standard library only) |
+| `service/static/` | The customer page |
+| `service/tests/` | Service tests |
+| `service/tools/` | Bench tools for talking to the dongle and plug |
+| `proto/` | Protocol test vectors shared by the C and Python sides |
+| `tools/provision.py` | Generates the per-socket keys for both ends |
+| `deploy/` | Pi config, udev rule and systemd user unit |
+| `docs/` | Design, protocol and bring-up plan |
+
+## Running the tests
+
+```bash
+cd service && python3 -m unittest discover -s tests -t .
+cd firmware/core && make test
+```
+
+## Building it
+
+You need a Fiber node (`fnn`) on the gateway with inbound liquidity, an ESP32 relay board
+and an ESP32-S3 USB dongle.
+
+```bash
+# 1. Keys for both ends (git-ignored; refuses to overwrite existing keys)
+python3 tools/provision.py --mac <plug-mac> --sockets 4
+
+# 2. Firmware
+cd firmware/plug   && pio run -e plug   -t upload
+cd firmware/dongle && pio run -e dongle -t upload
+
+# 3. Check the radio link from the gateway
+python3 service/tools/plug_cmd.py secrets/plugs.json /dev/ttyACM0 status
+
+# 4. Run the service (config: see deploy/outlet.pi.json)
+cd service && python3 -m outlet.main /path/to/outlet.json
+```
+
+Then open `http://127.0.0.1:8750/?plug=p1`. `deploy/` has the udev rule that gives the
+dongle a stable name and the systemd user unit used on the Pi.
+
+The service refuses to start with a Fiber RPC address that is not on the same machine,
+or with key and token files that other users can read.
+
+## Safety
+
+The relay board can switch 240 V mains. Mains wiring must be done by someone qualified
+to do it. See section 4a of the design before connecting anything above 5 V.
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE). The page includes
+[qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 by
+Kazuhiko Arase, also MIT.
