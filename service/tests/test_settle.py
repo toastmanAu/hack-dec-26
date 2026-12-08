@@ -305,3 +305,34 @@ class ReconcileAndBoot(World):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettlementLog(World):
+    """One line when a payment is claimed and one when its time is on the plug, so the
+    journal on the Pi is a record of what was sold."""
+
+    def test_paid_and_delivered_are_logged_once_each(self):
+        h = self.invoice(60)
+        self.pay(h)
+        self.run_pass()
+        self.run_pass()
+        self.assertEqual(self.logs, [
+            f"paid plug=p1 seconds=60 amount_shannons=100 session={h}",
+            f"delivered plug=p1 remaining_s=60 sessions=['{h}']",
+        ])
+
+    def test_unpaid_invoice_logs_nothing(self):
+        self.invoice(60)
+        self.run_pass()
+        self.assertEqual(self.logs, [])
+
+    def test_unreachable_plug_logs_paid_but_not_delivered_until_it_answers(self):
+        h = self.invoice(60)
+        self.pay(h)
+        self.radio.drop_to_plug = set(range(1000))     # plug unreachable
+        self.run_pass()
+        self.assertEqual(self.logs, [f"paid plug=p1 seconds=60 amount_shannons=100 session={h}"])
+        self.radio.drop_to_plug = set()
+        self.run_pass()
+        self.assertEqual(len(self.logs), 2)
+        self.assertTrue(self.logs[1].startswith("delivered plug=p1 "))

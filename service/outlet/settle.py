@@ -32,7 +32,10 @@ class Settler:
                     self._ledger.expire(payment_hash)
                 continue
             if status == "Paid":
-                self._ledger.claim(payment_hash, self._clock())     # committed before any send
+                # Committed before any send. claim() is None for a session already claimed.
+                if self._ledger.claim(payment_hash, self._clock()) is not None:
+                    self._log(f"paid plug={session['plug_id']} seconds={session['seconds']}"
+                              f" amount_shannons={session['amount_shannons']} session={payment_hash}")
             elif status in ("Expired", "Cancelled"):
                 self._ledger.expire(payment_hash)
 
@@ -61,4 +64,6 @@ class Settler:
         except DeviceError:
             return False               # ambiguous: claims stay open, next pass re-reads status
         self._ledger.mark_delivered(plug_id, claims)
+        if claims:
+            self._log(f"delivered plug={plug_id} remaining_s={have} sessions={claims}")
         return True
