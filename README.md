@@ -48,14 +48,15 @@ The radio and serial formats are in [`docs/protocol.md`](docs/protocol.md).
 
 ## What works and what does not
 
-Checked on real hardware on 8 and 9 December 2026.
+Checked on real hardware on 8 to 10 December 2026.
 
 **Working**
 
 - End to end on CKB testnet: an invoice created on the gateway, paid from a second Fiber
   node, switches a socket on about 2.5 seconds after payment and off when the time ends.
 - Sockets 1 to 3 of the relay board: unlock, top-up, expiry, lock and the refusal cases.
-- A 240 V load: a paid session lit a 28 W LED lamp on socket 1.
+- 240 V loads: a paid session lit a 28 W LED lamp on socket 1, and a paid two-minute
+  session powered a USB charger on socket 2 and switched it off on time.
 - The customer page: choose a time, QR code and copyable invoice, live countdown,
   "buy more time".
 - The service running unprivileged under systemd on the Pi, with a ledger that survives
@@ -66,21 +67,24 @@ Checked on real hardware on 8 and 9 December 2026.
 
 - **Socket 4:** its relay does not switch, although the ESP32 pin does. It is left out of
   the sales config.
-- **A relay stayed closed after the paid time ended.** On the one mains test so far,
+- **A relay stayed closed after the paid time ended.** On the lamp test,
   socket 1 kept the lamp powered for about two minutes after the firmware had switched
   its pin off, and released on the next switching cycle. The likely cause is the relay
-  contacts sticking on the LED lamp's switch-on surge; this is not confirmed. The firmware
-  cannot detect it.
+  contacts sticking on the LED lamp's switch-on surge; this is not confirmed. Socket 2
+  released cleanly with the charger. The firmware cannot detect a stuck relay.
 - **Mains noise breaks the radio link.** With the board's 240 V input connected, about a
   third of radio exchanges get no answer and checkouts are refused. With it disconnected
-  none are lost.
+  none are lost. On the charger run the socket switched on 5 seconds after payment
+  instead of well under one.
 - **Paying from a phone wallet:** every payment so far was sent from a second node's RPC,
   not from a wallet app scanning the QR code.
 - **Public access:** the page is served on localhost only. The remote demo (public HTTPS
   page, camera) described in the design is not built.
 - **Plug watchdog:** not yet proven on the hardware.
 - **Countdown display on the plug, NFC tags, per-kWh pricing:** in the design, not built.
-- **Radio range:** the signal on the bench is weak (about −86 dBm).
+- **Weak radio signal:** about −86 dBm with the gateway and plug 50 cm apart, where
+  about −40 dBm is expected. The cause is not found; it leaves no margin against the
+  mains noise above.
 
 **Mocked**
 
