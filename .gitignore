@@ -16,3 +16,4 @@ firmware/core/build/
 secrets/
 firmware/plug/include/plug_keys.h
 .playwright-mcp/
+.superpowers/
