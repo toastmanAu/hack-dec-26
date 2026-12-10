@@ -184,3 +184,100 @@ class StartOperatorTest(unittest.TestCase):
 class PhaseTest(unittest.TestCase):
     def test_starts_waiting_for_the_clock(self):
         self.assertEqual(main.Phase().value, "clock")
+
+
+class FakeServer:
+    def __init__(self, name, log):
+        self.name, self.log = name, log
+
+    def shutdown_and_close(self):
+        self.log.append(f"closed {self.name}")
+
+
+class RunTest(unittest.TestCase):
+    """run(): the whole start-up, with a fake node, a fake radio and a model plug."""
+
+    def setUp(self):
+        from tests.fake_fnn import FakeFnn
+        from tests.fakes import MAC, FakePlug, FakeRadio
+        self.node = FakeFnn()
+        self.addCleanup(self.node.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        key = bytes(range(32))
+        self.radio = FakeRadio(FakePlug(key))
+        self.radio.close = lambda: self.events.append("closed radio")
+        self.events, self.logs, self.stop = [], [], threading.Event()
+        self.snapshots = {}
+        self.fail_customer = False
+
+        class Conf:
+            ledger_path = os.path.join(tmp.name, "ledger.db")
+            fnn_url, fnn_token = self.node.url, "t"
+            plugs = {"p1": {"radio_id": 1, "mac": MAC, "key": key}}
+            products = {"s30": {"label": "30 s", "seconds": 30, "amount_shannons": 100}}
+            static_dir = tmp.name
+            listen_host, listen_port = "127.0.0.1", 8750
+            operator_port, board_sockets = 8751, ("p1",)
+            require_clock_sync, sales_off_file = False, None
+        self.conf = Conf
+
+    def serve(self, app, host, port, **kwargs):
+        name = "operator" if port == 8751 else "customer"
+        self.events.append(f"served {name}")
+        if name == "operator":
+            self.operator = app
+        else:
+            if self.fail_customer:
+                raise OSError(98, "Address already in use")
+            self.stop.set()                        # selling has begun: end the loop
+        self.snapshots[name] = self.snapshot()
+        return FakeServer(name, self.events)
+
+    def snapshot(self):
+        import json
+        return json.loads(self.operator.handle("GET", "/api/operator", b"")[2])
+
+    def run_it(self):
+        return main.run(self.conf, self.stop, self.radio, serve=self.serve, log=self.logs.append)
+
+    def test_the_operator_screen_is_up_before_the_customer_page(self):
+        self.assertEqual(self.run_it(), 0)
+        self.assertEqual(self.events[:2], ["served operator", "served customer"])
+        self.assertEqual(self.snapshots["operator"]["phase"], "starting")
+
+    def test_the_customer_page_opens_only_after_the_plugs_answered(self):
+        self.run_it()
+        at_open = self.snapshots["customer"]
+        self.assertEqual((at_open["phase"], at_open["waiting_for"]), ("starting", "plugs"))
+        self.assertEqual(at_open["sockets"][0]["link"]["state"], "ok")
+
+    def test_the_screen_says_selling_once_the_customer_page_is_open(self):
+        phases = []
+        loop = main.run_loop
+        self.addCleanup(setattr, main, "run_loop", loop)
+        main.run_loop = lambda *a, **k: phases.append(self.snapshot()["phase"])
+        self.run_it()
+        self.assertEqual(phases, ["selling"])
+
+    def test_everything_is_closed_on_the_way_out(self):
+        self.run_it()
+        self.assertEqual(sorted(self.events[2:]),
+                         ["closed customer", "closed operator", "closed radio"])
+        import sqlite3
+        from outlet.ledger import Ledger            # the ledger was closed: it reopens cleanly
+        Ledger(self.conf.ledger_path).close()
+
+    def test_stopping_while_the_plugs_are_silent_never_opens_the_customer_page(self):
+        self.radio.drop_to_plug = set(range(10_000))
+        self.stop.set()
+        self.assertEqual(self.run_it(), 0)
+        self.assertEqual(self.events, ["served operator", "closed operator", "closed radio"])
+        self.assertEqual(self.snapshots["operator"]["sockets"][0]["link"]["state"], "down")
+
+    def test_a_customer_port_that_cannot_open_still_closes_the_operator_screen(self):
+        self.fail_customer = True
+        with self.assertRaises(OSError):
+            self.run_it()
+        self.assertEqual(self.events, ["served operator", "served customer",
+                                       "closed operator", "closed radio"])

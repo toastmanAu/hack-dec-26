@@ -104,6 +104,50 @@ def start_operator(conf, snapshot, log=log, serve=serve):
     return server
 
 
+def run(conf, stop, radio, serve=serve, log=log) -> int:
+    """Everything after the config is loaded. The operator screen comes up first, so it
+    can say what start-up is waiting for; whatever was opened is closed on every way out."""
+    ledger = Ledger(conf.ledger_path)
+    servers = []
+    try:
+        fnn = FnnClient(conf.fnn_url, conf.fnn_token)
+        radio_lock = threading.Lock()
+        links = {name: PlugLink(radio, p["radio_id"], p["mac"], p["key"], lock=radio_lock)
+                 for name, p in conf.plugs.items()}
+        settler = Settler(ledger, fnn, links, log=log)
+        checkout = Checkout(ledger, fnn, links, conf.products)
+        phase, node = Phase(), opview.NodeCache(fnn.node_summary)
+
+        def snapshot() -> dict:
+            return opview.snapshot(ledger=ledger, health=settler.link_health(), node=node.get(),
+                                   now=time.time(), board=conf.board_sockets, for_sale=set(links),
+                                   phase=phase.value, sales_open=checkout.enabled)
+
+        servers.append(start_operator(conf, snapshot, log, serve))
+        if conf.require_clock_sync:
+            if not wait_until(clock_synced, "the clock to sync", sleep=stop.wait, log=log, stop=stop):
+                return 0
+        else:
+            log("WARNING: clock sync check is switched off (development only)")
+        phase.value = "plugs"
+        if not wait_until(lambda: settler.reconcile_all(force=True), "the plugs to answer",
+                          sleep=stop.wait, log=log, stop=stop):
+            return 0
+        app = App(checkout, ledger, conf.products, links, conf.static_dir)
+        servers.append(serve(app, conf.listen_host, conf.listen_port, log=log))
+        phase.value = "selling"
+        log(f"selling {sorted(links)} on http://{conf.listen_host}:{conf.listen_port}")
+        run_loop(settler, checkout, stop, conf.sales_off_file, log)
+    finally:
+        for server in servers:
+            if server is not None:
+                server.shutdown_and_close()
+        radio.close()
+        ledger.close()
+    log("stopped")
+    return 0
+
+
 def main(argv) -> int:
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -116,46 +160,7 @@ def main(argv) -> int:
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-
-    ledger = Ledger(conf.ledger_path)
-    fnn = FnnClient(conf.fnn_url, conf.fnn_token)
-    radio, radio_lock = ReopeningDongle(lambda: conf.dongle_path), threading.Lock()
-    links = {name: PlugLink(radio, p["radio_id"], p["mac"], p["key"], lock=radio_lock)
-             for name, p in conf.plugs.items()}
-    settler = Settler(ledger, fnn, links, log=log)
-    checkout = Checkout(ledger, fnn, links, conf.products)
-    phase, node = Phase(), opview.NodeCache(fnn.node_summary)
-
-    def snapshot() -> dict:
-        return opview.snapshot(ledger=ledger, health=settler.link_health(), node=node.get(),
-                               now=time.time(), board=conf.board_sockets, for_sale=set(links),
-                               phase=phase.value, sales_open=checkout.enabled)
-
-    # The operator screen comes up first, so it can say what start-up is waiting for.
-    servers = [start_operator(conf, snapshot)]
-    try:
-        if conf.require_clock_sync:
-            if not wait_until(clock_synced, "the clock to sync", sleep=stop.wait, stop=stop):
-                return 0
-        else:
-            log("WARNING: clock sync check is switched off (development only)")
-        phase.value = "plugs"
-        if not wait_until(lambda: settler.reconcile_all(force=True), "the plugs to answer",
-                          sleep=stop.wait, stop=stop):
-            return 0
-        app = App(checkout, ledger, conf.products, links, conf.static_dir)
-        servers.append(serve(app, conf.listen_host, conf.listen_port, log=log))
-        phase.value = "selling"
-        log(f"selling {sorted(links)} on http://{conf.listen_host}:{conf.listen_port}")
-        run_loop(settler, checkout, stop, conf.sales_off_file)
-    finally:
-        for server in servers:
-            if server is not None:
-                server.shutdown_and_close()
-        radio.close()
-        ledger.close()
-    log("stopped")
-    return 0
+    return run(conf, stop, ReopeningDongle(lambda: conf.dongle_path))
 
 
 if __name__ == "__main__":

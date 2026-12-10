@@ -275,3 +275,16 @@ class OperatorQueries(LedgerCase):
 
     def test_taken_since_with_nothing_is_zero(self):
         self.assertEqual(self.ledger.taken_since(0), (0, 0))
+
+    def test_paid_sessions_are_only_those_that_give_time_latest_end_first(self):
+        hashes = ["0x" + f"{i:02x}" * 32 for i in range(1, 6)]
+        for i, h in enumerate(hashes):
+            self.add(h, created_at=i, expires_at=10_000)
+        self.ledger.claim(hashes[0], 100)                    # ends 160, delivered
+        self.ledger.mark_delivered("p1", [hashes[0]], 101)
+        self.ledger.claim(hashes[1], 110)                    # ends 220, still claimed
+        self.ledger.claim(hashes[2], 120)                    # ends 280, then failed
+        self.ledger.mark_failed("p1", [hashes[2]])
+        self.ledger.expire(hashes[3])                        # never paid; hashes[4] pending
+        self.assertEqual([r["ends_at"] for r in self.ledger.paid_sessions()], [220, 160])
+        self.assertEqual([r["ends_at"] for r in self.ledger.paid_sessions(1)], [220])

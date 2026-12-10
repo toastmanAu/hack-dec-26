@@ -136,6 +136,14 @@ class Ledger:
             return [dict(r) for r in self._db.execute(
                 "SELECT * FROM sessions ORDER BY created_at DESC, payment_hash LIMIT ?", (int(limit),))]
 
+    def paid_sessions(self, limit: int = 500) -> list:
+        """Sessions that give a socket paid time (claimed or delivered), latest end first.
+        Unpaid invoices are not in here, so no number of them can push a paid run out."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                "SELECT * FROM sessions WHERE state IN ('claimed','unlocked')"
+                " ORDER BY ends_at DESC, payment_hash LIMIT ?", (int(limit),))]
+
     def taken_since(self, since) -> tuple:
         """(shannons, payments) claimed at or after `since`, delivered or not."""
         with self._lock:

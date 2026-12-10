@@ -36,6 +36,10 @@ class FakeLedger:
     def recent_sessions(self, limit=200):
         return sorted(self._rows, key=lambda r: r["created_at"], reverse=True)[:limit]
 
+    def paid_sessions(self, limit=500):
+        paid = [r for r in self._rows if r["state"] in ("claimed", "unlocked")]
+        return sorted(paid, key=lambda r: r["ends_at"], reverse=True)[:limit]
+
     def taken_since(self, since):
         taken = [r for r in self._rows if r["claimed_at"] is not None and r["claimed_at"] >= since]
         return sum(r["amount_shannons"] for r in taken), len(taken)

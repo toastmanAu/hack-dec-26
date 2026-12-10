@@ -144,6 +144,28 @@ class Activity(unittest.TestCase):
         rows = [row(1, state="claimed", created=T - 5, claimed=T, ends=T + 120)]
         self.assertEqual(kinds(rows, T + 3), ["paid", "invoice"])
 
+    def test_delivery_after_the_time_ended_is_not_delivered(self):
+        # The plug only answered once the paid time was over: the customer got nothing.
+        rows = [row(1, created=T - 5, claimed=T, ends=T + 30, seconds=30, delivered=T + 45)]
+        events = opview.activity(rows, T + 60)
+        self.assertEqual([(e["kind"], e["at"]) for e in events],
+                         [("failed", T + 30), ("paid", T), ("invoice", T - 5)])
+        self.assertEqual(events[0], {"at": T + 30, "kind": "failed", "plug_id": "p1",
+                                     "amount_shannons": 300})
+
+    def test_delivery_at_the_very_end_is_not_delivered(self):
+        rows = [row(1, created=T - 5, claimed=T, ends=T + 30, seconds=30, delivered=T + 30)]
+        self.assertEqual(kinds(rows, T + 60), ["failed", "paid", "invoice"])
+
+    def test_delivery_just_before_the_end_is_on(self):
+        rows = [row(1, created=T - 5, claimed=T, ends=T + 30, seconds=30, delivered=T + 29)]
+        self.assertEqual(kinds(rows, T + 60), ["ended", "on", "paid", "invoice"])
+
+    def test_paid_and_never_delivered_by_the_end_is_not_delivered(self):
+        rows = [row(1, state="claimed", created=T - 5, claimed=T, ends=T + 30, seconds=30)]
+        self.assertEqual(kinds(rows, T + 29), ["paid", "invoice"])
+        self.assertEqual(kinds(rows, T + 30), ["failed", "paid", "invoice"])
+
     def test_old_rows_without_delivery_time_use_payment_time(self):
         events = opview.activity([paid(1, T, delivered=None)], T + 10)
         self.assertEqual((events[0]["kind"], events[0]["at"]), ("on", T))
@@ -202,8 +224,58 @@ class Cache(unittest.TestCase):
             raise FnnError("down")
         return {"peers": self.calls, "channels": []}
 
-    def cache(self):
-        return opview.NodeCache(self.fetch, ttl_s=5.0, clock=lambda: self.t)
+    def cache(self, spawn=None):
+        return opview.NodeCache(self.fetch, ttl_s=5.0, clock=lambda: self.t,
+                                spawn=spawn or (lambda refresh: refresh()))
+
+    def test_a_slow_failing_fetch_is_cached_from_when_it_finished(self):
+        def slow():
+            self.calls += 1
+            self.t += 5                    # the node hung for a whole timeout
+            raise FnnError("timed out")
+        cache = opview.NodeCache(slow, ttl_s=5.0, clock=lambda: self.t,
+                                 spawn=lambda refresh: refresh())
+        cache.get()
+        self.t += 1
+        self.assertEqual(cache.get(), {"state": "down"})
+        self.assertEqual(self.calls, 1)
+
+    def test_get_never_waits_for_a_refresh_in_flight(self):
+        waiting = []
+        cache = self.cache(spawn=waiting.append)
+        self.assertEqual(cache.get(), {"state": "down"})       # nothing known yet
+        self.assertEqual(cache.get(), {"state": "down"})
+        self.assertEqual((self.calls, len(waiting)), (0, 1))   # one refresh, not one per caller
+        waiting.pop()()
+        self.assertEqual(cache.get()["state"], "ok")
+        self.assertEqual(len(waiting), 0)
+
+    def test_keeps_the_last_view_while_refreshing(self):
+        waiting = []
+        spawn = [lambda refresh: refresh()]
+        cache = self.cache(spawn=lambda refresh: spawn[0](refresh))
+        first = cache.get()
+        spawn[0], self.t = waiting.append, 9
+        self.assertEqual(cache.get(), first)
+        self.assertEqual(len(waiting), 1)
+
+    def test_any_fetch_failure_is_down_not_an_exception(self):
+        def broken():
+            raise RuntimeError("IncompleteRead")
+        cache = opview.NodeCache(broken, clock=lambda: self.t, spawn=lambda refresh: refresh())
+        self.assertEqual(cache.get(), {"state": "down"})
+
+    def test_the_default_refresh_runs_off_the_calling_thread(self):
+        import threading
+        seen, done = [], threading.Event()
+
+        def fetch():
+            seen.append(threading.current_thread())
+            done.set()
+            return {"peers": 1, "channels": []}
+        opview.NodeCache(fetch).get()
+        self.assertTrue(done.wait(2))
+        self.assertIsNot(seen[0], threading.current_thread())
 
     def test_reuses_within_ttl(self):
         cache = self.cache()
@@ -284,6 +356,17 @@ class Snapshot(unittest.TestCase):
         self.ledger.claim(before, midnight - 1)
         self.ledger.claim(after, midnight)
         self.assertEqual(self.snap(midnight + 5)["today"], {"amount_shannons": 222, "sessions": 1})
+
+    def test_a_paid_run_survives_a_flood_of_newer_invoices(self):
+        h = self.add(1, "p1", T)
+        self.ledger.claim(h, T)
+        self.ledger.mark_delivered("p1", [h], T + 1)
+        for i in range(2, 252):                             # 250 newer unpaid invoices
+            self.ledger.add_pending(payment_hash="0x" + f"{i:064x}", plug_id="p1",
+                                    product_id="m2", seconds=30, amount_shannons=1,
+                                    invoice="i", created_at=T + 1, expires_at=T + 2)
+        socket = self.snap(T + 20)["sockets"][0]
+        self.assertEqual((socket["remaining_s"], socket["bought_s"]), (100, 120))
 
     def test_sales_closed_is_reported(self):
         self.assertIs(self.snap(T, sales_open=False)["sales_open"], False)

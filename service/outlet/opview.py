@@ -8,8 +8,6 @@ top-up claimed before the time ran out.
 import threading
 import time
 
-from .fnn import FnnError
-
 _COUNTED = ("claimed", "unlocked")       # sessions that give a socket paid time
 _ORDER = {"invoice": 0, "paid": 1, "failed": 2, "on": 3, "topup": 3, "ended": 4}
 _DOWN = {"state": "down", "age_s": None}
@@ -50,13 +48,16 @@ def _waiting(rows, plug_id, now):
             "expires_in_s": newest["expires_at"] - now}
 
 
-def sockets(rows, now, board, for_sale, health) -> list:
+def sockets(rows, now, board, for_sale, health, paid=None) -> list:
+    """`rows` supplies the waiting invoices; `paid` (default: the same rows) supplies the
+    sessions that runs are built from."""
     now, out = int(now), []
+    paid = rows if paid is None else paid
     for plug_id in board:
         if plug_id not in for_sale:
             out.append({"plug_id": plug_id, "for_sale": False})
             continue
-        remaining, bought = _run(rows, plug_id, now)
+        remaining, bought = _run(paid, plug_id, now)
         out.append({"plug_id": plug_id, "for_sale": True, "remaining_s": remaining,
                     "bought_s": bought, "waiting": _waiting(rows, plug_id, now),
                     "link": dict(health.get(plug_id, _DOWN))})
@@ -77,6 +78,14 @@ def _events(row, starts, now):
                "amount_shannons": row["amount_shannons"]}
         return
     if state not in _COUNTED or row["ends_at"] is None:
+        return
+    # Paid time that was over before the plug could be told: the customer got nothing,
+    # whatever the ledger's state says. Claimed and still inside its time is just "paid".
+    late = row["delivered_at"] is not None and row["delivered_at"] >= row["ends_at"]
+    never = state == "claimed" and row["ends_at"] <= now
+    if late or never:
+        yield {"at": row["ends_at"], "kind": "failed", "plug_id": plug_id,
+               "amount_shannons": row["amount_shannons"]}
         return
     if state == "unlocked":
         delivered = row["delivered_at"] if row["delivered_at"] is not None else row["claimed_at"]
@@ -116,25 +125,39 @@ def node_view(summary: dict) -> dict:
     }
 
 
-class NodeCache:
-    """The node view, fetched at most once per ttl. A failure is cached too, so a node
-    that is down is not asked again on every screen refresh."""
+def _in_background(refresh) -> None:
+    threading.Thread(target=refresh, daemon=True).start()
 
-    def __init__(self, fetch, ttl_s: float = 5.0, clock=time.monotonic):
-        self._fetch, self._ttl, self._clock = fetch, ttl_s, clock
+
+class NodeCache:
+    """The node view, refreshed at most once per ttl and never on the caller's time:
+    get() returns what is known now and starts a refresh if that is stale. A node that
+    hangs therefore cannot hold up the screen. A failure is cached like an answer, timed
+    from when the attempt finished."""
+
+    def __init__(self, fetch, ttl_s: float = 5.0, clock=time.monotonic, spawn=_in_background):
+        self._fetch, self._ttl, self._clock, self._spawn = fetch, ttl_s, clock, spawn
         self._lock = threading.Lock()
-        self._value, self._at = None, None
+        self._value, self._at, self._refreshing = {"state": "down"}, None, False
 
     def get(self) -> dict:
         with self._lock:
-            now = self._clock()
-            if self._at is None or now - self._at >= self._ttl:
-                try:
-                    self._value = node_view(self._fetch())
-                except FnnError:
-                    self._value = {"state": "down"}
-                self._at = now
+            stale = self._at is None or self._clock() - self._at >= self._ttl
+            start = stale and not self._refreshing
+            if start:
+                self._refreshing = True
+        if start:
+            self._spawn(self._refresh)
+        with self._lock:
             return self._value
+
+    def _refresh(self) -> None:
+        try:
+            value = node_view(self._fetch())
+        except Exception:              # unreachable, hung, or answered with nonsense
+            value = {"state": "down"}
+        with self._lock:
+            self._value, self._at, self._refreshing = value, self._clock(), False
 
 
 def local_midnight(now) -> int:
@@ -152,7 +175,7 @@ def snapshot(*, ledger, health, node, now, board, for_sale, phase, sales_open) -
     out.update({
         "sales_open": bool(sales_open),
         "today": {"amount_shannons": amount, "sessions": count},
-        "sockets": sockets(rows, now, board, for_sale, health),
+        "sockets": sockets(rows, now, board, for_sale, health, paid=ledger.paid_sessions(500)),
         "activity": activity(rows, now),
         "node": node,
     })
