@@ -1,4 +1,5 @@
-"""Minimal fnn JSON-RPC client: new_invoice, get_invoice, cancel_invoice.
+"""Minimal fnn JSON-RPC client: new_invoice, get_invoice, cancel_invoice, and a
+read-only node summary for the operator screen.
 
 fnn is the final word on payment (design §5.3), so every reply is checked for shape
 before anything is trusted. The bearer token only ever goes to the configured URL:
@@ -12,6 +13,8 @@ import urllib.request
 STATUSES = ("Open", "Cancelled", "Expired", "Received", "Paid")
 _HASH = re.compile(r"0x[0-9a-f]{64}\Z")
 _MAX_REPLY = 1 << 20
+_UINT = re.compile(r"0x[0-9a-f]+\Z")
+_STATE_NAME = re.compile(r"[A-Za-z]{1,40}\Z")
 
 
 class FnnError(Exception):
@@ -25,6 +28,28 @@ class FnnError(Exception):
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None                                    # turns a 3xx into an HTTPError
+
+
+def _uint(value, what: str) -> int:
+    if not isinstance(value, str) or not _UINT.match(value):
+        raise FnnError(f"{what}: not a hex number")
+    return int(value, 16)
+
+
+def _channel(raw) -> dict:
+    """The four fields the operator screen may show. Nothing else leaves this function:
+    a channel also carries the peer's public key and the funding outpoint."""
+    if not isinstance(raw, dict):
+        raise FnnError("list_channels: channel is not an object")
+    channel_id, state = raw.get("channel_id"), raw.get("state")
+    name = state.get("state_name") if isinstance(state, dict) else None
+    if not isinstance(channel_id, str) or not _HASH.match(channel_id):
+        raise FnnError("list_channels: malformed channel_id")
+    if not isinstance(name, str) or not _STATE_NAME.match(name):
+        raise FnnError("list_channels: malformed channel state")
+    return {"id": channel_id, "state": name,
+            "local_shannons": _uint(raw.get("local_balance"), "list_channels: local_balance"),
+            "remote_shannons": _uint(raw.get("remote_balance"), "list_channels: remote_balance")}
 
 
 def _check_hash(payment_hash) -> str:
@@ -62,6 +87,15 @@ class FnnClient:
     def cancel_invoice(self, payment_hash: str) -> str:
         """fnn only cancels an Open invoice; anything else raises FnnError."""
         return self._status(self._call("cancel_invoice", {"payment_hash": _check_hash(payment_hash)}))
+
+    def node_summary(self) -> dict:
+        """{"peers": int, "channels": [{"id", "state", "local_shannons", "remote_shannons"}]}.
+        Read-only. Peer addresses and public keys in the node's replies are dropped."""
+        peers = _uint(self._call("node_info", {}).get("peers_count"), "node_info: peers_count")
+        channels = self._call("list_channels", {}).get("channels")
+        if not isinstance(channels, list):
+            raise FnnError("list_channels: channels is not a list")
+        return {"peers": peers, "channels": [_channel(raw) for raw in channels]}
 
     @staticmethod
     def _status(result: dict) -> str:

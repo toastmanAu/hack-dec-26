@@ -143,3 +143,94 @@ class Config(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def raw_channel(n, local, remote, state="ChannelReady"):
+    return {"channel_id": "0x" + f"{n:02x}" * 32, "is_public": True, "pubkey": "02peerpubkey",
+            "state": {"state_name": state}, "local_balance": local, "remote_balance": remote,
+            "enabled": True, "channel_outpoint": "0x" + "cd" * 36}
+
+
+class NodeSummary(FnnCase):
+    def test_summary_of_a_node_with_two_channels(self):
+        self.node.channels = [raw_channel(1, "0xa0eebb00", "0xe5dfaa7100"),
+                              raw_channel(2, "0x0", "0x64", state="ShuttingDown")]
+        self.assertEqual(self.fnn.node_summary(), {"peers": 2, "channels": [
+            {"id": "0x" + "01" * 32, "state": "ChannelReady",
+             "local_shannons": 0xa0eebb00, "remote_shannons": 0xe5dfaa7100},
+            {"id": "0x" + "02" * 32, "state": "ShuttingDown",
+             "local_shannons": 0, "remote_shannons": 100}]})
+
+    def test_it_asks_with_one_empty_params_object_and_the_token(self):
+        self.fnn.node_summary()
+        self.assertEqual([(m, p) for m, p, _ in self.node.requests],
+                         [("node_info", [{}]), ("list_channels", [{}])])
+        self.assertEqual(self.node.requests[-1][2]["Authorization"], "Bearer s3cret-token")
+
+    def test_a_node_with_no_channels(self):
+        self.assertEqual(self.fnn.node_summary(), {"peers": 2, "channels": []})
+
+    def test_returns_only_the_listed_fields(self):
+        self.node.channels = [raw_channel(1, "0x1", "0x2")]
+        summary = self.fnn.node_summary()
+        self.assertEqual(set(summary), {"peers", "channels"})
+        self.assertEqual(set(summary["channels"][0]),
+                         {"id", "state", "local_shannons", "remote_shannons"})
+        self.assertNotIn("pubkey", repr(summary))
+        self.assertNotIn("ip4", repr(summary))
+
+    def bad(self):
+        with self.assertRaises(FnnError):
+            self.fnn.node_summary()
+
+    def test_a_missing_peers_count_is_an_error(self):
+        del self.node.node_info["peers_count"]
+        self.bad()
+
+    def test_a_non_hex_balance_is_an_error(self):
+        for balance in ("12", "0x", "0xZZ", "", None, 12, "0x1 ", "0X1f"):
+            self.node.channels = [raw_channel(1, balance, "0x1")]
+            self.bad()
+            self.node.channels = [raw_channel(1, "0x1", balance)]
+            self.bad()
+
+    def test_a_negative_or_decimal_balance_is_an_error(self):
+        for balance in ("-0x1", "0x-1", "0x1.5", "1e9"):
+            self.node.channels = [raw_channel(1, balance, "0x1")]
+            self.bad()
+
+    def test_a_non_hex_peers_count_is_an_error(self):
+        self.node.node_info["peers_count"] = 2
+        self.bad()
+
+    def test_channels_not_a_list_is_an_error(self):
+        for channels in ({"0": raw_channel(1, "0x1", "0x1")}, None, 3, "channels"):
+            self.node.channels = channels
+            self.bad()
+
+    def test_a_channel_that_is_not_an_object_is_an_error(self):
+        self.node.channels = ["nope"]
+        self.bad()
+
+    def test_a_channel_without_state_name_is_an_error(self):
+        for state in (None, "ChannelReady", {}, {"state_name": 7}, {"state_name": ""}):
+            channel = raw_channel(1, "0x1", "0x1")
+            channel["state"] = state
+            self.node.channels = [channel]
+            self.bad()
+
+    def test_a_malformed_channel_id_is_an_error(self):
+        for channel_id in (None, 5, "abc", "0x12", "0x" + "G" * 64):
+            channel = raw_channel(1, "0x1", "0x1")
+            channel["channel_id"] = channel_id
+            self.node.channels = [channel]
+            self.bad()
+
+    def test_a_node_refusal_is_an_error(self):
+        self.node.fail_methods = {"list_channels"}
+        self.bad()
+
+    def test_an_unreachable_node_is_an_error(self):
+        self.node.close()
+        self.addCleanup(setattr, self.node, "close", lambda: None)
+        self.bad()

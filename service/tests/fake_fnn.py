@@ -15,6 +15,10 @@ class FakeFnn:
         self.override = None              # fn(method, params) -> raw bytes | None
         self.fail_methods = set()         # methods that answer with an RPC error
         self.redirect_to = None
+        self.node_info = {"version": "0.10.1", "pubkey": "02feedfacepubkey", "peers_count": "0x2",
+                          "addresses": ["/ip4/203.0.113.7/tcp/8228/p2p/QmSecretPeer"],
+                          "channel_count": "0x0"}
+        self.channels = []                # raw list_channels items
         self._n = 0
         fake = self
 
@@ -67,6 +71,10 @@ class FakeFnn:
     def _dispatch(self, method, params):
         if method in self.fail_methods:
             return {"error": {"code": -32000, "message": "node says no"}}
+        if method == "node_info":
+            return {"result": self.node_info}
+        if method == "list_channels":
+            return {"result": {"channels": self.channels}}
         p = params[0]
         if method == "new_invoice":
             if not str(p.get("amount", "")).startswith("0x"):
