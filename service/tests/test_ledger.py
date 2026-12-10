@@ -141,7 +141,7 @@ class Delivery(LedgerCase):
     def test_mark_unlocked_closes_claims_and_keeps_paid_until(self):
         self.add(H1, seconds=60)
         self.ledger.claim(H1, now=1000)
-        self.ledger.mark_delivered("p1", [H1])
+        self.ledger.mark_delivered("p1", [H1], 1005)
         self.assertEqual(self.ledger.get(H1)["state"], "unlocked")
         self.assertEqual(self.ledger.open_claims("p1"), [])
         self.assertEqual(self.ledger.paid_until("p1"), 1060)
@@ -159,7 +159,7 @@ class Delivery(LedgerCase):
         self.add(H1)
         self.add(H2)
         self.ledger.claim(H1, now=1000)
-        self.ledger.mark_delivered("p1", [H1])
+        self.ledger.mark_delivered("p1", [H1], 1005)
         self.ledger.mark_failed("p1", [H1, H2])         # unlocked and pending: untouched
         self.assertEqual(self.ledger.get(H1)["state"], "unlocked")
         self.assertEqual(self.ledger.get(H2)["state"], "pending")
@@ -167,7 +167,7 @@ class Delivery(LedgerCase):
     def test_marking_ignores_rows_of_another_plug(self):
         self.add(H1, plug="p1")
         self.ledger.claim(H1, now=1000)
-        self.ledger.mark_delivered("p2", [H1])
+        self.ledger.mark_delivered("p2", [H1], 1005)
         self.assertEqual(self.ledger.get(H1)["state"], "claimed")
 
 
@@ -178,7 +178,7 @@ class OwedCap(LedgerCase):
         self.add(H3, seconds=500)                       # never claimed: does not count
         self.ledger.claim(H1, now=1000)                 # ends 1060
         self.ledger.claim(H2, now=1000)                 # ends 1090
-        self.ledger.mark_delivered("p1", [H1])
+        self.ledger.mark_delivered("p1", [H1], 1005)
         self.assertEqual(self.ledger.unfinished_seconds("p1", now=1000), 90)
         self.assertEqual(self.ledger.unfinished_seconds("p1", now=1060), 30)   # H1 has ended
         self.assertEqual(self.ledger.unfinished_seconds("p1", now=1090), 0)
@@ -199,3 +199,79 @@ class Durability(LedgerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_OLD_SCHEMA = """
+CREATE TABLE sessions (
+    payment_hash    TEXT PRIMARY KEY,
+    plug_id         TEXT NOT NULL,
+    product_id      TEXT NOT NULL,
+    seconds         INTEGER NOT NULL CHECK (seconds > 0),
+    amount_shannons INTEGER NOT NULL,
+    invoice         TEXT NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('pending','claimed','unlocked','failed','expired')),
+    created_at      INTEGER NOT NULL,
+    expires_at      INTEGER NOT NULL,
+    claimed_at      INTEGER,
+    ends_at         INTEGER
+);
+"""
+
+
+class OperatorQueries(LedgerCase):
+    def test_delivery_time_is_recorded(self):
+        self.add(H1, seconds=120)
+        self.ledger.claim(H1, 1000)
+        self.ledger.mark_delivered("p1", [H1], 1003)
+        self.assertEqual(self.ledger.get(H1)["delivered_at"], 1003)
+
+    def test_an_undelivered_session_has_no_delivery_time(self):
+        self.add(H1)
+        self.ledger.claim(H1, 1000)
+        self.assertIsNone(self.ledger.get(H1)["delivered_at"])
+
+    def test_an_old_database_gains_the_column_and_keeps_its_rows(self):
+        import sqlite3
+        path = os.path.join(self.dir.name, "old.db")
+        db = sqlite3.connect(path)
+        db.executescript(_OLD_SCHEMA)
+        db.execute("INSERT INTO sessions VALUES (?, 'p1', 'm1', 60, 100, 'fibt1', 'unlocked',"
+                   " 1000, 1120, 1001, 1061)", (H1,))
+        db.commit()
+        db.close()
+        ledger = Ledger(path)
+        self.addCleanup(ledger.close)
+        row = ledger.get(H1)
+        self.assertIsNone(row["delivered_at"])
+        self.assertEqual((row["state"], row["ends_at"]), ("unlocked", 1061))
+
+    def test_opening_twice_does_not_fail(self):
+        self.ledger.close()
+        self.ledger = Ledger(self.path)
+        self.add(H1)
+        self.assertEqual(self.ledger.get(H1)["state"], "pending")
+
+    def test_recent_sessions_is_newest_first_and_bounded(self):
+        for i in range(1, 6):
+            self.add("0x" + f"{i:02x}" * 32, created_at=i)
+        self.assertEqual([r["created_at"] for r in self.ledger.recent_sessions(3)], [5, 4, 3])
+        self.assertIn("delivered_at", self.ledger.recent_sessions(1)[0])
+
+    def test_taken_since_counts_every_claimed_payment(self):
+        H4 = "0x" + "44" * 32
+        self.ledger.add_pending(payment_hash=H1, plug_id="p1", product_id="m1", seconds=60,
+                                amount_shannons=300, invoice="i", created_at=90, expires_at=999)
+        self.ledger.add_pending(payment_hash=H2, plug_id="p2", product_id="m1", seconds=60,
+                                amount_shannons=500, invoice="i", created_at=190, expires_at=999)
+        self.add(H3)                                       # stays pending
+        self.ledger.add_pending(payment_hash=H4, plug_id="p3", product_id="m1", seconds=60,
+                                amount_shannons=7000, invoice="i", created_at=40, expires_at=999)
+        self.ledger.claim(H1, 100)
+        self.ledger.mark_delivered("p1", [H1], 101)
+        self.ledger.claim(H2, 200)
+        self.ledger.mark_failed("p2", [H2])
+        self.ledger.claim(H4, 50)
+        self.assertEqual(self.ledger.taken_since(100), (800, 2))
+
+    def test_taken_since_with_nothing_is_zero(self):
+        self.assertEqual(self.ledger.taken_since(0), (0, 0))

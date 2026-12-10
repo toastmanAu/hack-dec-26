@@ -63,7 +63,7 @@ class Settler:
                     return True
         except DeviceError:
             return False               # ambiguous: claims stay open, next pass re-reads status
-        self._ledger.mark_delivered(plug_id, claims)
+        self._ledger.mark_delivered(plug_id, claims, self._clock())
         if claims:
             self._log(f"delivered plug={plug_id} remaining_s={have} sessions={claims}")
         return True

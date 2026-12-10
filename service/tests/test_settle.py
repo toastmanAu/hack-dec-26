@@ -336,3 +336,14 @@ class SettlementLog(World):
         self.run_pass()
         self.assertEqual(len(self.logs), 2)
         self.assertTrue(self.logs[1].startswith("delivered plug=p1 "))
+
+
+class DeliveryTime(World):
+    def test_delivery_stamps_the_ledger_with_the_settlers_clock(self):
+        h = self.invoice()
+        self.pay(h)
+        self.settler.settle_pass()
+        self.now += 7
+        self.settler.reconcile("p1")
+        row = self.ledger.get(h)
+        self.assertEqual((row["state"], row["delivered_at"]), ("unlocked", 1_000_007))

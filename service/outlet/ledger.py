@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at      INTEGER NOT NULL,
     expires_at      INTEGER NOT NULL,
     claimed_at      INTEGER,
-    ends_at         INTEGER
+    ends_at         INTEGER,
+    delivered_at    INTEGER
 );
 CREATE INDEX IF NOT EXISTS sessions_plug_state ON sessions (plug_id, state);
 """
@@ -36,6 +37,9 @@ class Ledger:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.executescript(_SCHEMA)
+        columns = [row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")]
+        if "delivered_at" not in columns:              # a ledger from before the operator screen
+            self._db.execute("ALTER TABLE sessions ADD COLUMN delivered_at INTEGER")
 
     def close(self) -> None:
         with self._lock:
@@ -123,8 +127,22 @@ class Ledger:
             by_end_time = self._paid_until(plug_id) - int(now)
             return max(0, min(by_end_time, self.unfinished_seconds(plug_id, now)))
 
-    def mark_delivered(self, plug_id: str, payment_hashes) -> None:
-        self._close_claims(plug_id, payment_hashes, "unlocked")
+    def mark_delivered(self, plug_id: str, payment_hashes, now) -> None:
+        self._close_claims(plug_id, payment_hashes, "unlocked", int(now))
+
+    def recent_sessions(self, limit: int = 200) -> list:
+        """Whole rows, newest first. For the operator screen only."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                "SELECT * FROM sessions ORDER BY created_at DESC, payment_hash LIMIT ?", (int(limit),))]
+
+    def taken_since(self, since) -> tuple:
+        """(shannons, payments) claimed at or after `since`, delivered or not."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COALESCE(SUM(amount_shannons), 0), COUNT(*) FROM sessions"
+                " WHERE claimed_at >= ?", (int(since),)).fetchone()
+            return row[0], row[1]
 
     def mark_failed(self, plug_id: str, payment_hashes) -> None:
         self._close_claims(plug_id, payment_hashes, "failed")
@@ -142,14 +160,15 @@ class Ledger:
         with self._lock:
             return [dict(r) for r in self._db.execute(sql + " ORDER BY created_at, payment_hash", args)]
 
-    def _close_claims(self, plug_id: str, payment_hashes, state: str) -> None:
+    def _close_claims(self, plug_id: str, payment_hashes, state: str, delivered_at=None) -> None:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 for payment_hash in payment_hashes:
                     self._db.execute(
-                        "UPDATE sessions SET state = ? WHERE payment_hash = ? AND plug_id = ?"
-                        " AND state = 'claimed'", (state, payment_hash, plug_id))
+                        "UPDATE sessions SET state = ?, delivered_at = ? WHERE payment_hash = ?"
+                        " AND plug_id = ? AND state = 'claimed'",
+                        (state, delivered_at, payment_hash, plug_id))
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
