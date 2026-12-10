@@ -140,3 +140,44 @@ class ConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OperatorConfig(ConfigTest):
+    def test_operator_port_defaults_to_none(self):
+        self.assertIsNone(self._load().operator_port)
+
+    def test_operator_port_is_read(self):
+        self.cfg["operator_port"] = 8751
+        self.assertEqual(self._load().operator_port, 8751)
+
+    def test_operator_port_must_differ_from_listen_port(self):
+        self.cfg["operator_port"] = 8750
+        self._refused("operator_port")
+
+    def test_operator_port_out_of_range_is_refused(self):
+        for port in (0, 65536, -1, "8751", 87.5, True, None):
+            self.cfg["operator_port"] = port
+            self._refused("operator_port")
+
+    def test_an_operator_host_key_is_refused(self):
+        self.cfg["operator_port"] = 8751
+        self.cfg["operator_host"] = "0.0.0.0"
+        self._refused("operator_host")
+
+    def test_board_sockets_default_to_the_sold_plugs(self):
+        self.cfg["plugs"] = ["p2", "p1"]
+        self.assertEqual(self._load().board_sockets, ("p1", "p2"))
+
+    def test_board_sockets_are_kept_in_the_given_order(self):
+        self.cfg["board_sockets"] = ["p1", "p2", "p3", "p4"]
+        self.assertEqual(self._load().board_sockets, ("p1", "p2", "p3", "p4"))
+
+    def test_board_sockets_must_include_every_sold_plug(self):
+        self.cfg["board_sockets"] = ["p2", "p4"]
+        self._refused("board_sockets")
+
+    def test_board_sockets_refuses_duplicates_and_bad_names(self):
+        for board in (["p1", "p1"], ["p1", "P4"], ["p1", ""], ["p1", 4], ["p1", "a" * 17],
+                      ["p1", "p 4"], "p1", {"p1": 1}):
+            self.cfg["board_sockets"] = board
+            self._refused("board_sockets")

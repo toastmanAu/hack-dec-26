@@ -139,3 +139,48 @@ class RunLoopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Conf:
+    operator_port = 8751
+    static_dir = "/nowhere"
+    listen_host = "0.0.0.0"
+
+
+class StartOperatorTest(unittest.TestCase):
+    def setUp(self):
+        self.logs, self.served = [], []
+
+    def serve(self, app, host, port, **kwargs):
+        self.served.append((app, host, port))
+        return "server"
+
+    def start(self, conf=Conf, serve=None):
+        return main.start_operator(conf, lambda: {}, self.logs.append, serve=serve or self.serve)
+
+    def test_operator_listener_binds_loopback(self):
+        self.assertEqual(self.start(), "server")
+        self.assertEqual(self.served[0][1:], ("127.0.0.1", 8751))
+        self.assertEqual(main.OPERATOR_HOST, "127.0.0.1")
+
+    def test_it_serves_the_operator_app_not_the_customer_one(self):
+        self.start()
+        self.assertEqual(type(self.served[0][0]).__name__, "OperatorApp")
+
+    def test_no_operator_port_means_no_listener(self):
+        class NoPort(Conf):
+            operator_port = None
+        self.assertIsNone(self.start(NoPort))
+        self.assertEqual(self.served, [])
+
+    def test_a_port_in_use_is_logged_and_selling_continues(self):
+        def busy(*args, **kwargs):
+            raise OSError(98, "Address already in use")
+        self.assertIsNone(self.start(serve=busy))
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn("operator", self.logs[0])
+
+
+class PhaseTest(unittest.TestCase):
+    def test_starts_waiting_for_the_clock(self):
+        self.assertEqual(main.Phase().value, "clock")

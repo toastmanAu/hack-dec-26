@@ -227,3 +227,10 @@ class Defaults(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OperatorRoutesStayOffTheCustomerListener(HttpCase):
+    def test_the_customer_app_does_not_serve_operator_routes(self):
+        for path in ("/api/operator", "/operator.js", "/operator.html"):
+            resp, _ = self.request("GET", path)
+            self.assertEqual((path, resp.status), (path, 404))

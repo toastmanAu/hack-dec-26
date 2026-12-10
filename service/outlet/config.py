@@ -10,6 +10,7 @@ import urllib.parse
 MAX_UNLOCK_S = 14400
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 _PRODUCT_ID = re.compile(r"[a-z0-9_-]{1,32}\Z")
+_PLUG_NAME = re.compile(r"[a-z0-9]{1,16}\Z")
 _REQUIRED = ("plugs_file", "plugs", "dongle", "fnn_url", "fnn_token_file", "ledger",
              "listen_host", "listen_port", "static_dir", "products")
 
@@ -31,6 +32,8 @@ class Config:
     static_dir: str = ""
     require_clock_sync: bool = True
     sales_off_file: str = None
+    operator_port: int = None      # None: no operator screen listener
+    board_sockets: tuple = ()      # every socket on the board, sold or not, in display order
 
 
 def _is_int(value) -> bool:
@@ -84,6 +87,31 @@ def _products(table) -> dict:
     return table
 
 
+def _operator_port(raw: dict):
+    """The operator screen shows channel balances, so its listener is loopback only and
+    has no host setting at all."""
+    if "operator_host" in raw:
+        raise ConfigError("operator_host: not a setting, the operator screen is always 127.0.0.1")
+    if "operator_port" not in raw:
+        return None
+    port = raw["operator_port"]
+    if not _is_int(port) or not 0 < port < 65536 or port == raw["listen_port"]:
+        raise ConfigError("operator_port: must be 1..65535 and not the listen_port")
+    return port
+
+
+def _board(raw: dict, sold) -> tuple:
+    if "board_sockets" not in raw:
+        return tuple(sorted(sold))
+    board = raw["board_sockets"]
+    ok = (isinstance(board, list) and len(set(map(str, board))) == len(board)
+          and all(isinstance(name, str) and _PLUG_NAME.match(name) for name in board)
+          and set(sold) <= set(board))
+    if not ok:
+        raise ConfigError("board_sockets: list each socket name once, including every plug sold")
+    return tuple(board)
+
+
 def _local_url(url) -> str:
     """The fnn RPC carries a bearer token and can move funds: loopback only."""
     try:
@@ -131,8 +159,9 @@ def load(path: str) -> Config:
     if not _is_int(raw["listen_port"]) or not 0 < raw["listen_port"] < 65536:
         raise ConfigError("listen_port: must be 1..65535")
     off = raw.get("sales_off_file")
+    plugs = _plugs(beside(raw["plugs_file"]), raw["plugs"])
     return Config(
-        plugs=_plugs(beside(raw["plugs_file"]), raw["plugs"]),
+        plugs=plugs,
         products=_products(raw["products"]),
         dongle_path=str(raw["dongle"]),
         fnn_url=_local_url(raw["fnn_url"]),
@@ -143,4 +172,6 @@ def load(path: str) -> Config:
         static_dir=beside(raw["static_dir"]),
         require_clock_sync=raw.get("require_clock_sync", True) is not False,
         sales_off_file=beside(off) if off else None,
+        operator_port=_operator_port(raw),
+        board_sockets=_board(raw, plugs),
     )
