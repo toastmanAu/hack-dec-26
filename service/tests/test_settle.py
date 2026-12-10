@@ -347,3 +347,72 @@ class DeliveryTime(World):
         self.settler.reconcile("p1")
         row = self.ledger.get(h)
         self.assertEqual((row["state"], row["delivered_at"]), ("unlocked", 1_000_007))
+
+
+class LinkHealth(World):
+    def health(self):
+        return self.settler.link_health()["p1"]
+
+    def lose_radio(self):
+        self.radio.drop_to_plug = set(range(10_000))
+
+    def restore_radio(self):
+        self.radio.drop_to_plug = set()
+
+    def poll(self):
+        return self.settler.reconcile("p1", force=True)
+
+    def test_a_plug_never_heard_is_down_with_unknown_age(self):
+        self.assertEqual(self.settler.link_health(), {"p1": {"state": "down", "age_s": None}})
+
+    def test_an_answer_makes_it_ok(self):
+        self.assertTrue(self.poll())
+        self.now += 4
+        self.assertEqual(self.health(), {"state": "ok", "age_s": 4})
+
+    def test_twenty_seconds_of_silence_is_down(self):
+        self.poll()
+        self.now += 20
+        self.assertEqual(self.health(), {"state": "down", "age_s": 20})
+
+    def test_nineteen_seconds_is_not_down(self):
+        self.poll()
+        self.now += 19
+        self.assertEqual(self.health(), {"state": "ok", "age_s": 19})
+
+    def test_one_failure_in_the_window_is_slow(self):
+        self.lose_radio()
+        self.assertFalse(self.poll())
+        self.restore_radio()
+        self.poll()
+        self.assertEqual(self.health()["state"], "slow")
+
+    def test_six_clean_answers_clear_slow(self):
+        self.lose_radio()
+        self.poll()
+        self.restore_radio()
+        for _ in range(5):
+            self.poll()
+        self.assertEqual(self.health()["state"], "slow")
+        self.poll()
+        self.assertEqual(self.health()["state"], "ok")
+
+    def test_a_failure_does_not_refresh_the_age(self):
+        self.poll()
+        self.now += 12
+        self.lose_radio()
+        self.poll()
+        self.assertEqual(self.health(), {"state": "slow", "age_s": 12})
+
+    def test_an_unforced_idle_reconcile_records_nothing(self):
+        self.assertTrue(self.settler.reconcile("p1"))
+        self.assertEqual(self.health(), {"state": "down", "age_s": None})
+
+    def test_a_refused_unlock_still_counts_as_an_answer(self):
+        h = self.invoice()
+        self.pay(h)
+        self.settler.settle_pass()
+        self.plug.refuse_with = 3
+        self.settler.reconcile("p1")
+        self.assertEqual(self.state(h), "failed")
+        self.assertEqual(self.health(), {"state": "ok", "age_s": 0})
