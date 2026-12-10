@@ -71,8 +71,9 @@ Checked on real hardware on 8 to 10 December 2026.
 
 **Not working or not done yet**
 
-- **Socket 4:** its relay does not switch, although the ESP32 pin does. It is left out of
-  the sales config.
+- **Socket 4 is permanently on: faulty relay.** With its timer at zero the socket stays
+  live, and commanding it on for five seconds produced no click and no change. It is
+  left out of the sockets for sale, and nothing in the software can switch it off.
 - **A relay stayed closed after the paid time ended.** On the lamp test,
   socket 1 kept the lamp powered for about two minutes after the firmware had switched
   its pin off, and released on the next switching cycle. The likely cause is the relay
