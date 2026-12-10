@@ -370,15 +370,24 @@ class LinkHealth(World):
         self.now += 4
         self.assertEqual(self.health(), {"state": "ok", "age_s": 4})
 
-    def test_twenty_seconds_of_silence_is_down(self):
+    def test_thirty_five_seconds_of_silence_is_down(self):
+        # Checks come every 10 s; three in a row must be missed before the light goes red.
         self.poll()
-        self.now += 20
-        self.assertEqual(self.health(), {"state": "down", "age_s": 20})
+        self.now += 35
+        self.assertEqual(self.health(), {"state": "down", "age_s": 35})
 
-    def test_nineteen_seconds_is_not_down(self):
+    def test_thirty_four_seconds_is_not_down(self):
         self.poll()
-        self.now += 19
-        self.assertEqual(self.health(), {"state": "ok", "age_s": 19})
+        self.now += 34
+        self.assertEqual(self.health(), {"state": "ok", "age_s": 34})
+
+    def test_two_missed_checks_in_a_row_are_slow_not_down(self):
+        self.poll()
+        self.lose_radio()
+        for _ in range(2):
+            self.now += 11
+            self.poll()
+        self.assertEqual(self.health(), {"state": "slow", "age_s": 22})
 
     def test_one_failure_in_the_window_is_slow(self):
         self.lose_radio()

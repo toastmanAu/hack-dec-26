@@ -61,7 +61,13 @@ Checked on real hardware on 8 to 10 December 2026.
   "buy more time".
 - The service running unprivileged under systemd on the Pi, with a ledger that survives
   restarts.
-- Automated tests: 204 service tests and four C suites for the firmware core (230 checks).
+- **FiberFR, the operator screen:** a full-screen, read-only view on the Pi's 7-inch
+  display with a countdown dial per socket, recent activity, today's takings, a plug
+  radio light and the Fiber node's channels. It starts at login and is reachable only
+  from the Pi itself. Checked on the Pi against the live ledger and node; checked in a
+  desktop browser with canned data for the starting, empty, node-down and
+  service-stopped states.
+- Automated tests: 326 service tests and four C suites for the firmware core (230 checks).
 
 **Not working or not done yet**
 
@@ -105,7 +111,7 @@ Checked on real hardware on 8 to 10 December 2026.
 | `service/tools/` | Bench tools for talking to the dongle and plug |
 | `proto/` | Protocol test vectors shared by the C and Python sides |
 | `tools/provision.py` | Generates the per-socket keys for both ends |
-| `deploy/` | Pi config, udev rule and systemd user unit |
+| `deploy/` | Pi config, udev rule, systemd user unit, operator screen launcher and autostart |
 | `docs/` | Design, protocol and bring-up plan |
 
 ## Running the tests
@@ -137,6 +143,19 @@ cd service && python3 -m outlet.main /path/to/outlet.json
 
 Then open `http://127.0.0.1:8750/?plug=p1`. `deploy/` has the udev rule that gives the
 dongle a stable name and the systemd user unit used on the Pi.
+
+**Operator screen (FiberFR).** Set `operator_port` in the config (8751 on the Pi) and the
+service serves a read-only operator view on `http://127.0.0.1:<port>/`. It listens on
+`127.0.0.1` only and has no setting to change that, because it shows channel balances.
+`board_sockets` lists every socket on the board so unsold ones are drawn greyed. On the
+Pi, `deploy/fiberfr-screen.sh` opens it in Firefox kiosk mode and
+`deploy/fiberfr-screen.desktop` (copied to `~/.config/autostart/`) starts that at login.
+To look at the screen without hardware:
+
+    python3 service/tools/operator_demo.py 8799            # or: ... 8799 starting|nodedown|empty
+
+After editing `service/static/operator.js`, re-pin its hash with
+`python3 service/tools/sri.py service/static/operator.html`.
 
 The service refuses to start with a Fiber RPC address that is not on the same machine,
 or with key and token files that other users can read.

@@ -7,6 +7,8 @@
   "ledger": "data/ledger.db",
   "listen_host": "127.0.0.1",
   "listen_port": 8750,
+  "operator_port": 8751,
+  "board_sockets": ["p1", "p2", "p3", "p4"],
   "static_dir": "service/static",
   "sales_off_file": "data/sales-off",
   "products": {

@@ -16,7 +16,7 @@ TOLERANCE_S = 3
 MAX_UNLOCK_S = 14400           # the plug's per-unlock cap (firmware OT_MAX_UNLOCK_S)
 FORGOTTEN_AFTER_S = 86400      # fnn says "not found" this long after expiry: give up
 LINK_WINDOW = 6                # radio attempts remembered per plug (about a minute)
-LINK_DOWN_S = 20               # no answer for this long: the plug is not answering
+LINK_DOWN_S = 35               # no answer for this long (three checks missed): not answering
 
 
 class Settler:

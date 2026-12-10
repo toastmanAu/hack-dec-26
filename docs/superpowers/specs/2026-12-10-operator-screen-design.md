@@ -154,7 +154,7 @@ default is the sold plugs only).
 - **Plug link** is recorded by the settler from exchanges it already makes: the forced
   reconcile every 10 seconds asks each plug for status. The settler keeps, per plug,
   the time of its last answer and the outcome of its last 6 reconcile attempts (about a
-  minute). States: `down` (no answer for 20 s or more), `slow` (answering, but at least
+  minute). States: `down` (no answer for 35 s or more, which is three checks missed in a row; 20 s was tried on the Pi and one missed check under mains noise turned the light red), `slow` (answering, but at least
   one of the last 6 attempts failed), `ok` (all of the last 6 answered). It is measured
   in `settle.py` only, from whether each reconcile call succeeded, so it clears by
   itself after a clean minute. No new radio traffic.

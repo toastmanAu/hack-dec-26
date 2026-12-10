@@ -110,7 +110,7 @@ In `test_settle.py` add `test_delivery_stamps_the_ledger_with_the_settlers_clock
 
 **Interfaces:**
 - Produces: `Settler.link_health() -> dict[str, dict]` — for every plug in `links`: `{"state": "ok" | "slow" | "down", "age_s": int | None}`. Safe to call from another thread.
-- Constants in `settle.py`: `LINK_WINDOW = 6`, `LINK_DOWN_S = 20`.
+- Constants in `settle.py`: `LINK_WINDOW = 6`, `LINK_DOWN_S = 35` (was 20; changed after the Pi test).
 
 Rules: an outcome is recorded only when `reconcile` actually used the radio (not on the early `return True`). Success = `link.status()` returned; failure = `DeviceError` anywhere in the exchange. `down`: never answered, or last answer `>= LINK_DOWN_S` ago. `slow`: not down, and any failure among the last `LINK_WINDOW` outcomes. `ok`: otherwise. `age_s` is seconds since the last answer, `None` if never.
 
